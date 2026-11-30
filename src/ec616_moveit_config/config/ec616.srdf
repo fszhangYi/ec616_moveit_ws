@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EC616 SRDF for Arm Planner R8. tip=Link6 (flange). Self-collision disabled to match arm-planner check_self_collision:false. -->
+<robot name="ec616">
+  <group name="arm">
+    <chain base_link="base_link" tip_link="Link6"/>
+  </group>
+  <group_state name="home" group="arm">
+    <joint name="Joint1" value="3.11804816198"/>
+    <joint name="Joint2" value="-2.044827751637"/>
+    <joint name="Joint3" value="2.061949431599"/>
+    <joint name="Joint4" value="-1.47262155637"/>
+    <joint name="Joint5" value="1.569749129244"/>
+    <joint name="Joint6" value="-0.047088983219"/>
+  </group_state>
+  <group_state name="r5_start" group="arm">
+    <joint name="Joint1" value="2.28624"/>
+    <joint name="Joint2" value="-2.12658"/>
+    <joint name="Joint3" value="1.66393"/>
+    <joint name="Joint4" value="-1.65629"/>
+    <joint name="Joint5" value="1.30951"/>
+    <joint name="Joint6" value="-0.11071"/>
+  </group_state>
+  <group_state name="r5_goal" group="arm">
+    <joint name="Joint1" value="4.06453"/>
+    <joint name="Joint2" value="-1.68556"/>
+    <joint name="Joint3" value="1.8265"/>
+    <joint name="Joint4" value="-1.86809"/>
+    <joint name="Joint5" value="1.15855"/>
+    <joint name="Joint6" value="-0.00759"/>
+  </group_state>
+  <virtual_joint name="virtual_joint" type="fixed" parent_frame="world" child_link="base_link"/>
+  <disable_collisions link1="base_link" link2="Link1" reason="Never"/>
+  <disable_collisions link1="base_link" link2="Link2" reason="Never"/>
+  <disable_collisions link1="base_link" link2="Link3" reason="Never"/>
+  <disable_collisions link1="base_link" link2="Link4" reason="Never"/>
+  <disable_collisions link1="base_link" link2="Link5" reason="Never"/>
+  <disable_collisions link1="base_link" link2="Link6" reason="Never"/>
+  <disable_collisions link1="base_link" link2="ft_kwr75_link" reason="Never"/>
+  <disable_collisions link1="base_link" link2="gripper_centor_link" reason="Never"/>
+  <disable_collisions link1="Link1" link2="Link2" reason="Never"/>
+  <disable_collisions link1="Link1" link2="Link3" reason="Never"/>
+  <disable_collisions link1="Link1" link2="Link4" reason="Never"/>
+  <disable_collisions link1="Link1" link2="Link5" reason="Never"/>
+  <disable_collisions link1="Link1" link2="Link6" reason="Never"/>
+  <disable_collisions link1="Link1" link2="ft_kwr75_link" reason="Never"/>
+  <disable_collisions link1="Link1" link2="gripper_centor_link" reason="Never"/>
+  <disable_collisions link1="Link2" link2="Link3" reason="Never"/>
+  <disable_collisions link1="Link2" link2="Link4" reason="Never"/>
+  <disable_collisions link1="Link2" link2="Link5" reason="Never"/>
+  <disable_collisions link1="Link2" link2="Link6" reason="Never"/>
+  <disable_collisions link1="Link2" link2="ft_kwr75_link" reason="Never"/>
+  <disable_collisions link1="Link2" link2="gripper_centor_link" reason="Never"/>
+  <disable_collisions link1="Link3" link2="Link4" reason="Never"/>
+  <disable_collisions link1="Link3" link2="Link5" reason="Never"/>
+  <disable_collisions link1="Link3" link2="Link6" reason="Never"/>
+  <disable_collisions link1="Link3" link2="ft_kwr75_link" reason="Never"/>
+  <disable_collisions link1="Link3" link2="gripper_centor_link" reason="Never"/>
+  <disable_collisions link1="Link4" link2="Link5" reason="Never"/>
+  <disable_collisions link1="Link4" link2="Link6" reason="Never"/>
+  <disable_collisions link1="Link4" link2="ft_kwr75_link" reason="Never"/>
+  <disable_collisions link1="Link4" link2="gripper_centor_link" reason="Never"/>
+  <disable_collisions link1="Link5" link2="Link6" reason="Never"/>
+  <disable_collisions link1="Link5" link2="ft_kwr75_link" reason="Never"/>
+  <disable_collisions link1="Link5" link2="gripper_centor_link" reason="Never"/>
+  <disable_collisions link1="Link6" link2="ft_kwr75_link" reason="Never"/>
+  <disable_collisions link1="Link6" link2="gripper_centor_link" reason="Never"/>
+  <disable_collisions link1="ft_kwr75_link" link2="gripper_centor_link" reason="Never"/>
+</robot>
