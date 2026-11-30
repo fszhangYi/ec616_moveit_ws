@@ -68,6 +68,11 @@ def plan_arm_planner(base: str) -> dict:
     path = result.get("path") or []
     ok = bool(result.get("ok", result.get("success", False)))
     n = len(path) if isinstance(path, list) else 0
+    clean_path = []
+    if isinstance(path, list):
+        for row in path:
+            if isinstance(row, (list, tuple)) and row:
+                clean_path.append([float(x) for x in row])
     return {
         "ok": ok,
         "reason": result.get("message")
@@ -76,6 +81,7 @@ def plan_arm_planner(base: str) -> dict:
         or ("SUCCESS" if ok else "PLANNING_FAILED"),
         "elapsed_s": elapsed,
         "waypoints": n,
+        "path": clean_path,
         "raw_keys": sorted(list(out.keys()))[:20],
     }
 
@@ -144,6 +150,7 @@ def main(argv=None) -> int:
             "waypoints": moveit.get("waypoints"),
             "planner_id": moveit.get("planner_id"),
             "scene_obstacles": moveit.get("scene_obstacles"),
+            "path": moveit.get("path") or [],
         },
     }
     text = json.dumps(report, indent=2)
