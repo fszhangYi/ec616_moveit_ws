@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Headless OMPL plan for EC616 r5_demo_* joints + scene_ec616 AABB walls (R8 M2).
+"""Headless OMPL plan for EC616 (R8).
+
+Default joints/scene match arm-planner r5_demo; prefer --request JSON from
+Arm Planner GUI (start / goal / obstacles) so MoveIt stays in sync.
 
 Requires: ros2 launch ec616_moveit_config demo.launch.py  (move_group up)
-
-Exit 0 on success; non-zero with a classified reason otherwise.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import math
 import sys
 import time
 from pathlib import Path
-from typing import List, Sequence, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 import rclpy
 from ament_index_python.packages import get_package_share_directory
@@ -34,17 +35,127 @@ from sensor_msgs.msg import JointState
 
 
 JOINTS = ["Joint1", "Joint2", "Joint3", "Joint4", "Joint5", "Joint6"]
-# arm-planner config/examples/ec616/robot_ec616.yaml
+# arm-planner config/examples/ec616/robot_ec616.yaml (fallback only)
 R5_START = [2.28624, -2.12658, 1.66393, -1.65629, 1.30951, -0.11071]
 R5_GOAL = [4.06453, -1.68556, 1.8265, -1.86809, 1.15855, -0.00759]
+DEFAULT_OFFSET = [0.0, -1.5707963267948966, 0.0, -1.5707963267948966, 3.141592653589793, 0.0]
+DEFAULT_SIGNS = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 
 
-def _load_obstacles() -> list:
+def _machine_to_urdf(
+    q: Sequence[float],
+    offsets: Sequence[float],
+    signs: Sequence[float],
+) -> List[float]:
+    """Frontend / DH machine → RViz URDF: q_urdf = sign * (q_machine - offset)."""
+    out: List[float] = []
+    for i, qi in enumerate(q[:6]):
+        off = float(offsets[i]) if i < len(offsets) else 0.0
+        sign = float(signs[i]) if i < len(signs) else 1.0
+        out.append(sign * (float(qi) - off))
+    return out
+
+
+def _urdf_to_machine(
+    q: Sequence[float],
+    offsets: Sequence[float],
+    signs: Sequence[float],
+) -> List[float]:
+    """RViz URDF → frontend / DH machine: q_machine = sign * q_urdf + offset."""
+    out: List[float] = []
+    for i, qi in enumerate(q[:6]):
+        off = float(offsets[i]) if i < len(offsets) else 0.0
+        sign = float(signs[i]) if i < len(signs) else 1.0
+        out.append(sign * float(qi) + off)
+    return out
+
+
+def _path_urdf_to_machine(
+    path: Sequence[Sequence[float]],
+    offsets: Sequence[float],
+    signs: Sequence[float],
+) -> List[List[float]]:
+    return [_urdf_to_machine(row, offsets, signs) for row in path]
+
+
+def _rpy_to_quat(rpy: Sequence[float]) -> Tuple[float, float, float, float]:
+    """ROS RPY (fixed XYZ) → quaternion (x, y, z, w)."""
+    roll = float(rpy[0]) if len(rpy) > 0 else 0.0
+    pitch = float(rpy[1]) if len(rpy) > 1 else 0.0
+    yaw = float(rpy[2]) if len(rpy) > 2 else 0.0
+    cy = math.cos(yaw * 0.5)
+    sy = math.sin(yaw * 0.5)
+    cp = math.cos(pitch * 0.5)
+    sp = math.sin(pitch * 0.5)
+    cr = math.cos(roll * 0.5)
+    sr = math.sin(roll * 0.5)
+    qw = cr * cp * cy + sr * sp * sy
+    qx = sr * cp * cy - cr * sp * sy
+    qy = cr * sp * cy + sr * cp * sy
+    qz = cr * cp * sy - sr * sp * cy
+    return qx, qy, qz, qw
+
+
+def _parse_vec(text: str) -> List[float]:
+    parts = [p.strip() for p in (text or "").replace(";", ",").split(",") if p.strip()]
+    return [float(x) for x in parts]
+
+
+def _load_default_obstacles() -> list:
     share = Path(get_package_share_directory("ec616_moveit_config"))
     import yaml
 
     data = yaml.safe_load((share / "config" / "scene_ec616_obstacles.yaml").read_text())
     return data.get("obstacles") or []
+
+
+def _load_request(path: str) -> dict:
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def _normalize_obstacles(raw: Any) -> list:
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for i, o in enumerate(raw):
+        if not isinstance(o, dict):
+            continue
+        if o.get("enabled") is False:
+            continue
+        oid = str(o.get("id") or f"obs_{i}")
+        otype = str(o.get("type") or "box").lower()
+        pose = o.get("pose") if isinstance(o.get("pose"), dict) else {}
+        xyz = o.get("xyz") or pose.get("xyz") or [0, 0, 0]
+        rpy = o.get("rpy") or pose.get("rpy") or [0, 0, 0]
+        if otype == "sphere":
+            r = float(o.get("radius") or 0.05)
+            out.append(
+                {
+                    "id": oid,
+                    "type": "box",
+                    "xyz": list(xyz),
+                    "rpy": list(rpy),
+                    "size": [2.0 * r, 2.0 * r, 2.0 * r],
+                }
+            )
+        elif otype in ("box", "cube", "aabb", ""):
+            size = o.get("size") or [0.1, 0.1, 0.1]
+            if not size:
+                continue
+            out.append(
+                {
+                    "id": oid,
+                    "type": "box",
+                    "xyz": list(xyz),
+                    "rpy": list(rpy),
+                    "size": list(size),
+                }
+            )
+        else:
+            # mesh / unsupported — skip (MoveIt script is AABB-only for now)
+            continue
+    return out
 
 
 def _box_object(oid: str, xyz, rpy, size) -> CollisionObject:
@@ -58,11 +169,22 @@ def _box_object(oid: str, xyz, rpy, size) -> CollisionObject:
     pose.position.x = float(xyz[0])
     pose.position.y = float(xyz[1])
     pose.position.z = float(xyz[2])
-    # scene YAML rpy are zeros; keep identity quaternion
-    pose.orientation.w = 1.0
+    qx, qy, qz, qw = _rpy_to_quat(rpy or [0, 0, 0])
+    pose.orientation.x = qx
+    pose.orientation.y = qy
+    pose.orientation.z = qz
+    pose.orientation.w = qw
     co.primitives.append(prim)
     co.primitive_poses.append(pose)
     co.operation = CollisionObject.ADD
+    return co
+
+
+def _remove_object(oid: str) -> CollisionObject:
+    co = CollisionObject()
+    co.id = oid
+    co.header.frame_id = "world"
+    co.operation = CollisionObject.REMOVE
     return co
 
 
@@ -90,7 +212,6 @@ def _goal_constraints(q: Sequence[float]) -> Constraints:
 
 
 def _classify_error(error_code) -> str:
-    # moveit_msgs/MoveItErrorCodes (Foxy values)
     val = int(error_code.val) if hasattr(error_code, "val") else int(error_code)
     mapping = {
         1: "SUCCESS",
@@ -119,15 +240,7 @@ def _classify_error(error_code) -> str:
         -25: "COMMUNICATION_FAILURE",
         -31: "NO_IK_SOLUTION",
     }
-    name = mapping.get(val, f"UNKNOWN({val})")
-    return f"{name}({val})" if val not in mapping else name
-
-
-def _ee_aabb_hit(path: List[List[float]], obstacles: list) -> Tuple[bool, str]:
-    """Very coarse EE proxy: treat Link6 as point at approximate FK not available —
-    skip FK here; rely on MoveIt collision. Kept for optional post-check hooks.
-    """
-    return False, ""
+    return mapping.get(val, f"UNKNOWN({val})")
 
 
 class PlanR5Demo(Node):
@@ -146,15 +259,32 @@ class PlanR5Demo(Node):
             self.get_logger().info("waiting for apply_planning_scene / plan_kinematic_path …")
         return False
 
-    def apply_scene(self, obstacles: list) -> bool:
+    def apply_scene(
+        self,
+        obstacles: list,
+        clear_ids: Optional[Sequence[str]] = None,
+        start: Optional[Sequence[float]] = None,
+    ) -> bool:
         scene = PlanningScene()
         scene.is_diff = True
+        if start is not None and len(start) >= 6:
+            scene.robot_state = _robot_state(start)
         scene.world = PlanningSceneWorld()
+        ids = list(clear_ids or [])
+        for o in obstacles:
+            oid = str(o.get("id") or "")
+            if oid and oid not in ids:
+                ids.append(oid)
+        # Always attempt to clear the packaged demo walls so stale geometry does not linger
+        for oid in ("table", "wall_a", "wall_b"):
+            if oid not in ids:
+                ids.append(oid)
+        for oid in ids:
+            scene.world.collision_objects.append(_remove_object(oid))
         for o in obstacles:
             scene.world.collision_objects.append(
                 _box_object(o["id"], o["xyz"], o.get("rpy") or [0, 0, 0], o["size"])
             )
-        # Also clear ACM self-collision already handled in SRDF
         req = ApplyPlanningScene.Request()
         req.scene = scene
         fut = self._apply.call_async(req)
@@ -223,12 +353,53 @@ class PlanR5Demo(Node):
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="EC616 R8 plan_r5_demo (MoveIt/OMPL)")
+    parser = argparse.ArgumentParser(description="EC616 R8 plan (MoveIt/OMPL)")
     parser.add_argument("--planner", default="RRTConnectkConfigDefault")
     parser.add_argument("--planning-time", type=float, default=10.0)
     parser.add_argument("--out", type=str, default="")
     parser.add_argument("--skip-scene", action="store_true")
+    parser.add_argument(
+        "--request",
+        type=str,
+        default="",
+        help="JSON from Arm Planner: {start,goal,obstacles}",
+    )
+    parser.add_argument("--start", type=str, default="", help="comma-separated rad")
+    parser.add_argument("--goal", type=str, default="", help="comma-separated rad")
     args = parser.parse_args(argv)
+
+    req_data: dict = {}
+    if args.request:
+        req_data = _load_request(args.request)
+
+    start = R5_START
+    goal = R5_GOAL
+    if isinstance(req_data.get("start"), (list, tuple)) and len(req_data["start"]) >= 6:
+        start = [float(x) for x in req_data["start"][:6]]
+    if isinstance(req_data.get("goal"), (list, tuple)) and len(req_data["goal"]) >= 6:
+        goal = [float(x) for x in req_data["goal"][:6]]
+    if args.start:
+        start = _parse_vec(args.start)[:6]
+    if args.goal:
+        goal = _parse_vec(args.goal)[:6]
+    if len(start) != 6 or len(goal) != 6:
+        print(
+            json.dumps(
+                {"ok": False, "reason": "INVALID_START_GOAL", "start": start, "goal": goal},
+                indent=2,
+            )
+        )
+        return 4
+
+    if args.skip_scene:
+        obstacles: list = []
+        scene_source = "skipped"
+    elif "obstacles" in req_data:
+        obstacles = _normalize_obstacles(req_data.get("obstacles"))
+        scene_source = "request"
+    else:
+        obstacles = _load_default_obstacles()
+        scene_source = "package_yaml"
 
     rclpy.init()
     node = PlanR5Demo()
@@ -237,18 +408,74 @@ def main(argv=None) -> int:
             print(json.dumps({"ok": False, "reason": "SERVICE_UNAVAILABLE"}, indent=2))
             return 2
 
-        obstacles = [] if args.skip_scene else _load_obstacles()
-        if obstacles and not node.apply_scene(obstacles):
-            print(json.dumps({"ok": False, "reason": "SCENE_APPLY_FAILED"}, indent=2))
-            return 3
+        viz = req_data.get("viz") if isinstance(req_data.get("viz"), dict) else {}
+        offsets = (
+            viz.get("joint_offset_rad")
+            if isinstance(viz.get("joint_offset_rad"), list)
+            else DEFAULT_OFFSET
+        )
+        signs = (
+            viz.get("joint_signs") if isinstance(viz.get("joint_signs"), list) else DEFAULT_SIGNS
+        )
+        if len(offsets) < 6:
+            offsets = list(DEFAULT_OFFSET)
+        if len(signs) < 6:
+            signs = list(DEFAULT_SIGNS)
+        start_urdf = _machine_to_urdf(start, offsets, signs)
+        goal_urdf = _machine_to_urdf(goal, offsets, signs)
 
-        # let scene settle
+        if not args.skip_scene:
+            # Scene Robot + GetMotionPlan both use URDF q (same as RViz MotionPlanning).
+            if not node.apply_scene(obstacles, start=start_urdf):
+                print(json.dumps({"ok": False, "reason": "SCENE_APPLY_FAILED"}, indent=2))
+                return 3
+
+        # Drive RobotModel / joint bridge with URDF q (matches arm-planner canvas)
+        try:
+            from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+
+            qos = QoSProfile(
+                history=HistoryPolicy.KEEP_LAST,
+                depth=1,
+                reliability=ReliabilityPolicy.RELIABLE,
+                durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            )
+            js_pub = node.create_publisher(JointState, "/arm_planner/sync_joints", qos)
+            js = JointState()
+            js.name = list(JOINTS)
+            js.position = [float(x) for x in start_urdf]
+            for _ in range(3):
+                js.header.stamp = node.get_clock().now().to_msg()
+                js_pub.publish(js)
+                rclpy.spin_once(node, timeout_sec=0.05)
+                time.sleep(0.05)
+        except Exception:
+            pass
+
         time.sleep(0.5)
-        result = node.plan(R5_START, R5_GOAL, args.planner, args.planning_time)
+        # Plan in URDF space so DisplayTrajectory / path_latch match RViz Query overlays.
+        result = node.plan(start_urdf, goal_urdf, args.planner, args.planning_time)
+        # Frontend path_fk / DH expect machine q — convert every waypoint back.
+        path_urdf = result.get("path") if isinstance(result.get("path"), list) else []
+        path_machine = _path_urdf_to_machine(path_urdf, offsets, signs)
+        result["path"] = path_machine
+        result["path_urdf"] = path_urdf
+        result["q_space"] = "machine"
+        result["start_q"] = list(start)
+        result["goal_q"] = list(goal)
+        result["start_q_urdf"] = list(start_urdf)
+        result["goal_q_urdf"] = list(goal_urdf)
+        result["viz"] = {
+            "joint_offset_rad": list(offsets)[:6],
+            "joint_signs": list(signs)[:6],
+            "formula": "q_urdf=sign*(q_machine-offset); q_machine=sign*q_urdf+offset",
+        }
         result["scene_obstacles"] = [o["id"] for o in obstacles]
+        result["scene_source"] = scene_source
         result["note"] = (
-            "MoveIt/RViz does not apply arm-planner viz.mirror_y; "
-            "compare joint q / collision only."
+            "MoveIt plans in URDF joint space; returned path is machine q for arm-planner. "
+            "demo.launch prefers ec616_mirror_y.urdf (viz.mirror_y); "
+            "obstacles stay in planning frame."
         )
 
         text = json.dumps(result, indent=2)

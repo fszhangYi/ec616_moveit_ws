@@ -46,9 +46,13 @@ if ! "$PY" -c "import sys; assert sys.version_info[:2]==(3,8)" 2>/dev/null; then
   exit 2
 fi
 
-SCRIPT="$(ros2 pkg prefix ec616_moveit_config)/lib/ec616_moveit_config/plan_r5_demo.py"
+# Prefer script next to this wrapper (src or install) so edits apply without stale prefix
+SCRIPT="$(cd "$(dirname "$0")" && pwd)/plan_r5_demo.py"
 if [[ ! -f "$SCRIPT" ]]; then
-  SCRIPT="$(cd "$(dirname "$0")" && pwd)/plan_r5_demo.py"
+  SCRIPT="$(ros2 pkg prefix ec616_moveit_config)/lib/ec616_moveit_config/plan_r5_demo.py"
 fi
+
+# Ensure DISPLAY for any child tooling; RViz itself is started by demo.launch
+export DISPLAY="${DISPLAY:-:0}"
 
 exec "$PY" "$SCRIPT" "$@"

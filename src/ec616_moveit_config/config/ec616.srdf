@@ -12,7 +12,9 @@
     <joint name="Joint5" value="1.569749129244"/>
     <joint name="Joint6" value="-0.047088983219"/>
   </group_state>
-  <group_state name="r5_start" group="arm">
+  <!-- Seed poses only (MotionPlanning dropdown). Frontend sync does NOT update these;
+       look at StartRobotState / GoalRobotState displays after「同步到 RViz」. -->
+  <group_state name="seed_r5_start" group="arm">
     <joint name="Joint1" value="2.28624"/>
     <joint name="Joint2" value="-2.12658"/>
     <joint name="Joint3" value="1.66393"/>
@@ -20,7 +22,7 @@
     <joint name="Joint5" value="1.30951"/>
     <joint name="Joint6" value="-0.11071"/>
   </group_state>
-  <group_state name="r5_goal" group="arm">
+  <group_state name="seed_r5_goal" group="arm">
     <joint name="Joint1" value="4.06453"/>
     <joint name="Joint2" value="-1.68556"/>
     <joint name="Joint3" value="1.8265"/>

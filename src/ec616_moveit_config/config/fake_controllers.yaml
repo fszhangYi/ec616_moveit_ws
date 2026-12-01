@@ -1,6 +1,9 @@
+# Reference / docs only. Runtime Execute uses moveit_controllers.yaml +
+# ec616_fake_traj_controller.py (SimpleControllerManager → FollowJointTrajectory).
+# Kept so MSA-style configs remain discoverable; not loaded by demo.launch.
 controller_list:
   - name: fake_arm_controller
-    type: $(arg fake_execution_type)
+    type: interpolate
     joints:
       - Joint1
       - Joint2

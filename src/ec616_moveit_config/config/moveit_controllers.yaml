@@ -1,3 +1,5 @@
+# MoveIt SimpleControllerManager → local fake FollowJointTrajectory action
+# served by scripts/ec616_fake_traj_controller.py (no URDF / ros2_control change).
 controller_names:
   - fake_arm_controller
 

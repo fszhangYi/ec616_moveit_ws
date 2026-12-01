@@ -11,13 +11,14 @@ Elite **EC616** 第一套 MoveIt2 配置包（**ROS2 Foxy**），与同级仓库
 | tip link | `Link6`（法兰） |
 | 默认规划器 | OMPL `RRTConnect` |
 | 真机 | **不做**（无 `TT_add_joint`） |
+| Execute | **假执行**：`moveit_simple_controller_manager` → `ec616_fake_traj_controller.py`（不改 URDF） |
 
 规格：`arm-planner/docs/R8-MoveIt实现规划.md`、`arm-planner/docs/2026-11-30 待升级内容.md` **§7.12**。
 
 ## 坐标系注意
 
-- Arm Planner 画布/录像可能使用 `viz.mirror_y: true`；**本包 RViz / MoveIt 不做 mirror_y**。
-- 对照只比关节空间 `q`（rad）与是否穿墙，不要无标注混用左右镜像截图。
+- Arm Planner 画布使用 `viz.mirror_y: true` 时，`demo.launch.py` 优先加载 `ec616_description/urdf/ec616_mirror_y.urdf`（`scripts/gen_mirror_y_urdf.py` 从 `ec616.urdf` 生成：origin/RPY/inertia 反射 + mesh `scale="1 -1 1"` + 轴 `-M·a`），障碍仍用规划系坐标，使 RViz 与画布左右一致。
+- 对照以关节空间 `q`（rad）与是否穿墙为准；原始 CAD 导出保留为 `ec616.urdf`。
 - `joint_offset_rad` 仅本仓 URDF 可视化换算；MoveIt 直接用 URDF 关节角 = API 规划系。
 
 ## 重要：不要用 Conda Python

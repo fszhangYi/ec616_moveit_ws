@@ -35,8 +35,9 @@ done
 set -u
 
 PY=/usr/bin/python3
-SCRIPT="$(ros2 pkg prefix ec616_moveit_config)/lib/ec616_moveit_config/compare_with_arm_planner.py"
+SCRIPT="$(cd "$(dirname "$0")" && pwd)/compare_with_arm_planner.py"
 if [[ ! -f "$SCRIPT" ]]; then
-  SCRIPT="$(cd "$(dirname "$0")" && pwd)/compare_with_arm_planner.py"
+  SCRIPT="$(ros2 pkg prefix ec616_moveit_config)/lib/ec616_moveit_config/compare_with_arm_planner.py"
 fi
+export DISPLAY="${DISPLAY:-:0}"
 exec "$PY" "$SCRIPT" "$@"

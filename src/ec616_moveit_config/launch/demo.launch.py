@@ -1,6 +1,7 @@
-"""EC616 MoveIt2 demo (ROS2 Foxy): RSP + JSP + move_group + optional RViz.
+"""EC616 MoveIt2 demo (ROS2 Foxy): RSP + bridge + move_group + fake Execute + optional RViz.
 
-Planning-only first cut — fake execution disabled; use plan_r5_demo.py for OMPL.
+Fake execution uses MoveIt SimpleControllerManager → /fake_arm_controller/follow_joint_trajectory
+(served by ec616_fake_traj_controller.py). No URDF / ros2_control changes; frontend URDF untouched.
 """
 import os
 
@@ -36,9 +37,15 @@ def generate_launch_description():
     pkg_desc = "ec616_description"
     pkg_cfg = "ec616_moveit_config"
 
-    urdf_path = os.path.join(get_package_share_directory(pkg_desc), "urdf", "ec616.urdf")
+    # Prefer Y-mirrored URDF so RViz matches arm-planner viz.mirror_y (left-right).
+    # Original CAD export remains at urdf/ec616.urdf for reference.
+    share_desc = get_package_share_directory(pkg_desc)
+    urdf_mirror = os.path.join(share_desc, "urdf", "ec616_mirror_y.urdf")
+    urdf_orig = os.path.join(share_desc, "urdf", "ec616.urdf")
+    urdf_path = urdf_mirror if os.path.isfile(urdf_mirror) else urdf_orig
     with open(urdf_path, "r", encoding="utf-8") as f:
         robot_description = {"robot_description": f.read()}
+    print(f"[ec616_moveit_config] robot_description <= {urdf_path}")
 
     robot_description_semantic = {
         "robot_description_semantic": load_file(pkg_cfg, "config/ec616.srdf")
@@ -47,6 +54,7 @@ def generate_launch_description():
     kinematics_yaml = load_yaml(pkg_cfg, "config/kinematics.yaml")
     joint_limits_yaml = load_yaml(pkg_cfg, "config/joint_limits.yaml")
     ompl_yaml = load_yaml(pkg_cfg, "config/ompl_planning.yaml")
+    moveit_controllers_yaml = load_yaml(pkg_cfg, "config/moveit_controllers.yaml")
 
     # Skip AddTimeOptimalParameterization: R8 accepts geometric joint path only;
     # TOP often marks a valid OMPL path INVALID_MOTION_PLAN on dense collision re-check.
@@ -65,7 +73,17 @@ def generate_launch_description():
     }
     ompl_planning_pipeline_config["move_group"].update(ompl_yaml)
 
-    # Planning-only: no trajectory execution / controllers required
+    trajectory_execution = {
+        "moveit_manage_controllers": True,
+        "trajectory_execution.allowed_execution_duration_scaling": 1.5,
+        "trajectory_execution.allowed_goal_duration_margin": 1.0,
+        "trajectory_execution.allowed_start_tolerance": 0.05,
+    }
+    moveit_controllers = {
+        "moveit_simple_controller_manager": moveit_controllers_yaml,
+        "moveit_controller_manager": "moveit_simple_controller_manager/MoveItSimpleControllerManager",
+    }
+
     planning_scene_monitor_parameters = {
         "publish_planning_scene": True,
         "publish_geometry_updates": True,
@@ -83,9 +101,11 @@ def generate_launch_description():
             kinematics_yaml,
             joint_limits_yaml,
             ompl_planning_pipeline_config,
+            trajectory_execution,
+            moveit_controllers,
             planning_scene_monitor_parameters,
             {
-                "allow_trajectory_execution": False,
+                "allow_trajectory_execution": True,
                 "publish_robot_description_semantic": True,
             },
         ],
@@ -107,24 +127,39 @@ def generate_launch_description():
         parameters=[robot_description],
     )
 
-    # Seed joint states at arm-planner home / start_q (YAML file — Foxy launch
-    # rejects empty lists / nested dicts inline).
-    jsp_params = os.path.join(
-        get_package_share_directory(pkg_cfg), "config", "jsp_params.yaml"
-    )
+    # Controllable joint publisher: Arm Planner sync + fake Execute both push here.
     joint_state_publisher = Node(
-        package="joint_state_publisher",
-        executable="joint_state_publisher",
-        name="joint_state_publisher",
+        package="ec616_moveit_config",
+        executable="ec616_joint_state_bridge.py",
+        name="ec616_joint_state_bridge",
         output="log",
-        parameters=[robot_description, jsp_params],
+        parameters=[{"rate": 30.0}],
     )
 
+    fake_traj_controller = Node(
+        package="ec616_moveit_config",
+        executable="ec616_fake_traj_controller.py",
+        name="ec616_fake_traj_controller",
+        output="log",
+    )
+
+    path_latch = Node(
+        package="ec616_moveit_config",
+        executable="ec616_path_latch.py",
+        name="ec616_path_latch",
+        output="log",
+    )
+
+    # Empty/default RViz shows nothing — always load MoveIt EC616 display config.
+    rviz_config = os.path.join(
+        get_package_share_directory(pkg_cfg), "launch", "moveit.rviz"
+    )
     rviz_node = Node(
         package="rviz2",
         executable="rviz2",
         name="rviz2",
         output="log",
+        arguments=["-d", rviz_config],
         parameters=[
             robot_description,
             robot_description_semantic,
@@ -140,6 +175,8 @@ def generate_launch_description():
             static_tf,
             robot_state_publisher,
             joint_state_publisher,
+            fake_traj_controller,
+            path_latch,
             move_group_node,
             rviz_node,
         ]
