@@ -27,6 +27,7 @@ from moveit_msgs.msg import (
     PlanningScene,
     PlanningSceneWorld,
     RobotState,
+    WorkspaceParameters,
 )
 from moveit_msgs.srv import ApplyPlanningScene, GetMotionPlan
 from rclpy.node import Node
@@ -198,14 +199,15 @@ def _robot_state(q: Sequence[float]) -> RobotState:
     return rs
 
 
-def _goal_constraints(q: Sequence[float]) -> Constraints:
+def _goal_constraints(q: Sequence[float], tol: float = 0.01) -> Constraints:
     c = Constraints()
+    t = abs(float(tol)) if tol is not None else 0.01
     for name, val in zip(JOINTS, q):
         jc = JointConstraint()
         jc.joint_name = name
         jc.position = float(val)
-        jc.tolerance_above = 0.01
-        jc.tolerance_below = 0.01
+        jc.tolerance_above = t
+        jc.tolerance_below = t
         jc.weight = 1.0
         c.joint_constraints.append(jc)
     return c
@@ -303,17 +305,40 @@ class PlanR5Demo(Node):
         goal: Sequence[float],
         planner_id: str,
         planning_time: float,
+        *,
+        motion_plan: Optional[dict] = None,
     ):
+        mp = motion_plan if isinstance(motion_plan, dict) else {}
         req = GetMotionPlan.Request()
         mreq = MotionPlanRequest()
-        mreq.group_name = "arm"
-        mreq.num_planning_attempts = 4
-        mreq.allowed_planning_time = float(planning_time)
-        mreq.max_velocity_scaling_factor = 1.0
-        mreq.max_acceleration_scaling_factor = 1.0
-        mreq.planner_id = planner_id
+        mreq.group_name = str(mp.get("group_name") or "arm")
+        attempts = int(mp.get("num_planning_attempts") or 4)
+        mreq.num_planning_attempts = max(1, attempts)
+        mreq.allowed_planning_time = float(
+            mp.get("allowed_planning_time") if mp.get("allowed_planning_time") is not None else planning_time
+        )
+        mreq.max_velocity_scaling_factor = float(mp.get("max_velocity_scaling_factor") or 1.0)
+        mreq.max_acceleration_scaling_factor = float(mp.get("max_acceleration_scaling_factor") or 1.0)
+        mreq.planner_id = str(mp.get("planner_id") or planner_id)
+        # workspace bounds
+        ws = mp.get("workspace_parameters") if isinstance(mp.get("workspace_parameters"), dict) else None
+        if ws:
+            try:
+                wp = WorkspaceParameters()
+                mn = ws.get("min_corner") or {}
+                mx = ws.get("max_corner") or {}
+                wp.min_corner.x = float(mn.get("x", -1.5))
+                wp.min_corner.y = float(mn.get("y", -1.5))
+                wp.min_corner.z = float(mn.get("z", -0.2))
+                wp.max_corner.x = float(mx.get("x", 1.5))
+                wp.max_corner.y = float(mx.get("y", 1.5))
+                wp.max_corner.z = float(mx.get("z", 1.8))
+                mreq.workspace_parameters = wp
+            except Exception:
+                pass
+        tol = float(mp.get("goal_joint_tolerance") or 0.01)
         mreq.start_state = _robot_state(start)
-        mreq.goal_constraints.append(_goal_constraints(goal))
+        mreq.goal_constraints.append(_goal_constraints(goal, tol=tol))
         req.motion_plan_request = mreq
 
         t0 = time.time()
@@ -391,7 +416,9 @@ def main(argv=None) -> int:
         )
         return 4
 
-    if args.skip_scene:
+    mp_opts = req_data.get("motion_plan") if isinstance(req_data.get("motion_plan"), dict) else {}
+    skip_scene_req = bool(args.skip_scene or req_data.get("skip_scene") or mp_opts.get("skip_scene"))
+    if skip_scene_req:
         obstacles: list = []
         scene_source = "skipped"
     elif "obstacles" in req_data:
@@ -424,7 +451,7 @@ def main(argv=None) -> int:
         start_urdf = _machine_to_urdf(start, offsets, signs)
         goal_urdf = _machine_to_urdf(goal, offsets, signs)
 
-        if not args.skip_scene:
+        if not skip_scene_req:
             # Scene Robot + GetMotionPlan both use URDF q (same as RViz MotionPlanning).
             if not node.apply_scene(obstacles, start=start_urdf):
                 print(json.dumps({"ok": False, "reason": "SCENE_APPLY_FAILED"}, indent=2))
@@ -454,7 +481,20 @@ def main(argv=None) -> int:
 
         time.sleep(0.5)
         # Plan in URDF space so DisplayTrajectory / path_latch match RViz Query overlays.
-        result = node.plan(start_urdf, goal_urdf, args.planner, args.planning_time)
+        # Prefer planner/time from motion_plan when present
+        planner_id = str(mp_opts.get("planner_id") or args.planner)
+        planning_time = float(
+            mp_opts.get("allowed_planning_time")
+            if mp_opts.get("allowed_planning_time") is not None
+            else args.planning_time
+        )
+        result = node.plan(
+            start_urdf,
+            goal_urdf,
+            planner_id,
+            planning_time,
+            motion_plan=mp_opts,
+        )
         # Frontend path_fk / DH expect machine q — convert every waypoint back.
         path_urdf = result.get("path") if isinstance(result.get("path"), list) else []
         path_machine = _path_urdf_to_machine(path_urdf, offsets, signs)

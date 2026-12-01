@@ -34,6 +34,7 @@ from std_msgs.msg import ColorRGBA
 
 
 JOINTS = ["Joint1", "Joint2", "Joint3", "Joint4", "Joint5", "Joint6"]
+# Machine-space teach start (elite_ec616 start_q); converted to URDF before publish.
 HOME = [
     3.11804816198,
     -2.044827751637,

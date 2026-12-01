@@ -23,7 +23,7 @@ from std_msgs.msg import ColorRGBA
 
 
 JOINTS = ["Joint1", "Joint2", "Joint3", "Joint4", "Joint5", "Joint6"]
-# Matches arm-planner elite_ec616 start_q after viz offset → URDF paint space
+# elite_ec616 start_q / goal_q (machine) → URDF via q_urdf = q_machine - offset
 DEFAULT_START = [
     3.11804816198,
     -0.47403142484210337,  # -2.0448 - (-π/2)

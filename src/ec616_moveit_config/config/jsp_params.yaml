@@ -1,10 +1,11 @@
 joint_state_publisher:
   ros__parameters:
     rate: 30
+    # URDF-space (machine start_q − viz.joint_offset_rad)
     zeros:
       Joint1: 3.11804816198
-      Joint2: -2.044827751637
+      Joint2: -0.47403142484210337
       Joint3: 2.061949431599
-      Joint4: -1.47262155637
-      Joint5: 1.569749129244
+      Joint4: 0.09817477042489653
+      Joint5: -1.571843524345793
       Joint6: -0.047088983219
